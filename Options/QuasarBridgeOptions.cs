@@ -30,4 +30,13 @@ public class QuasarBridgeOptions
 
     public bool ResolveUpstreamViaDoh { get; set; } = true;
     public string[] AllowedClientIps { get; set; } = Array.Empty<string>();
+
+    /// <summary>ADB serial станции для StreamSwitcher (host:port).</summary>
+    public string AdbDeviceAddress { get; set; } = "192.168.0.195:5555";
+
+    /// <summary>Ротация logs/quasar-bridge.log при превышении размера.</summary>
+    public long LogMaxBytes { get; set; } = 5_000_000;
+
+    /// <summary>Push в Telegram при connect/disconnect и перехватах.</summary>
+    public bool TelegramNotifyEnabled { get; set; } = true;
 }

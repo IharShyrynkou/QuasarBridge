@@ -17,12 +17,20 @@ public static class DbInitializer
     [
         "какой сериал вам включить",
         "какой сериал включить",
-        // «Включи сериал» без «мне» часто даёт этот ответ вместо уточнения названия:
-        "подключить яндекс станцию к экрану",
-        "подключите яндекс станцию к экрану",
+        "какой сериал",
+        "включи сериал",
+        "включить сериал",
+        "сериал включить",
+        "tv_open_series",
+        "video_play_directive",
+        "video_play",
+        "\"tv_show\"",
         "фильмы и сериалы",
+        "я.тв домашнее",
+        "домашнее приложение",
         "personal_assistant.scenarios.video_play",
-        "\"tv_show\""
+        "подключить яндекс станцию к экрану",
+        "подключите яндекс станцию к экрану"
     ];
 
     public static async Task InitializeAsync(QuasarBridgeDbContext db, ILogger logger, CancellationToken ct = default)

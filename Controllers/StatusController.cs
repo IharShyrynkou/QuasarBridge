@@ -10,7 +10,8 @@ namespace QuasarBridge.Controllers;
 public class StatusController(
     ProxyState state,
     IOptions<QuasarBridgeOptions> options,
-    MessageRouter router) : ControllerBase
+    MessageRouter router,
+    RuntimeBridgeConfig runtime) : ControllerBase
 {
     [HttpGet]
     public IActionResult Get()
@@ -18,7 +19,8 @@ public class StatusController(
         var o = options.Value;
         return Ok(new
         {
-            mode = o.Mode,
+            mode = runtime.Mode,
+            configuredMode = o.Mode,
             database = o.DatabasePath,
             tls = new { enabled = o.EnableTls, bind = o.TlsBindAddress, port = o.TlsPort, cert = o.TlsCertPath },
             routing = new { revision = router.Revision, rules = router.RuleCount },

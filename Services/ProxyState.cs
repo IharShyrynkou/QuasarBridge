@@ -11,8 +11,20 @@ public class ProxyState
     private DateTimeOffset? _lastConnectedAt;
     private DateTimeOffset? _lastDisconnectedAt;
     private string? _lastError;
+    private long _totalHeldFrames;
 
     public DateTimeOffset StartedAt { get; } = DateTimeOffset.Now;
+
+    public int ActiveConnections => Volatile.Read(ref _activeConnections);
+    public long TotalConnections => Interlocked.Read(ref _totalConnections);
+    public long MessagesStationToUpstream => Interlocked.Read(ref _messagesStationToUpstream);
+    public long MessagesUpstreamToStation => Interlocked.Read(ref _messagesUpstreamToStation);
+    public long BytesStationToUpstream => Interlocked.Read(ref _bytesStationToUpstream);
+    public long BytesUpstreamToStation => Interlocked.Read(ref _bytesUpstreamToStation);
+    public DateTimeOffset? LastConnectedAt => _lastConnectedAt;
+    public DateTimeOffset? LastDisconnectedAt => _lastDisconnectedAt;
+    public string? LastError => _lastError;
+    public long TotalHeldFrames => Interlocked.Read(ref _totalHeldFrames);
 
     public void OnConnected()
     {
@@ -27,6 +39,8 @@ public class ProxyState
         _lastDisconnectedAt = DateTimeOffset.Now;
         if (!string.IsNullOrWhiteSpace(error)) _lastError = error;
     }
+
+    public void OnHeldFrame() => Interlocked.Increment(ref _totalHeldFrames);
 
     public void OnMessage(string direction, int bytes)
     {
@@ -56,6 +70,7 @@ public class ProxyState
         bytesUpstreamToStation = Interlocked.Read(ref _bytesUpstreamToStation),
         lastConnectedAt = _lastConnectedAt,
         lastDisconnectedAt = _lastDisconnectedAt,
-        lastError = _lastError
+        lastError = _lastError,
+        totalHeldFrames = Interlocked.Read(ref _totalHeldFrames)
     };
 }

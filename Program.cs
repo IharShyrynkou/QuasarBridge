@@ -5,19 +5,42 @@ using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Console;
 using Microsoft.Extensions.Options;
 using QuasarBridge.Data;
 using QuasarBridge.Options;
 using QuasarBridge.Services;
 
+// Утилита предпросмотра PNG-карточки: dotnet run --no-build -- card-preview [out.png].
+// Порт не занимаем, хост не поднимаем — просто рендер и выход.
+if (args.Length > 0 && args[0] == "card-preview")
+{
+    var png = StatusCardRenderer.Render(new StatusCardData(
+        true, 1, 7, "hybrid", "00.01:23:45", 1234, 5_242_880, 987, 15_728_640,
+        "rev F1E9DC9D · вкл. 1", DateTime.Now, "SSL handshake failed"));
+    var outPath = Path.GetFullPath(args.Length > 1 ? args[1] : "card-preview.png");
+    File.WriteAllBytes(outPath, png);
+    Console.WriteLine($"card-preview -> {outPath} ({png.Length} bytes)");
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
+// Секреты (Telegram-токен и т.п.) — рядом с appsettings.json, в .gitignore.
+builder.Configuration.AddJsonFile("appsettings.Secrets.json", optional: true, reloadOnChange: false);
 
 builder.Services.Configure<QuasarBridgeOptions>(builder.Configuration.GetSection(QuasarBridgeOptions.SectionName));
+builder.Services.Configure<TelegramOptions>(builder.Configuration.GetSection(TelegramOptions.SectionName));
 builder.Services.AddSingleton<ProxyState>();
+builder.Services.AddSingleton<RuntimeBridgeConfig>();
 builder.Services.AddSingleton<UpstreamDnsResolver>();
 builder.Services.AddSingleton<MessageRouter>();
 builder.Services.AddSingleton<LocalCommandHandler>();
+builder.Services.AddSingleton<TurnPipeline>();
 builder.Services.AddSingleton<UniProxyService>();
+builder.Services.AddSingleton<SystemHealthProbe>();
+builder.Services.AddSingleton<TelegramNotifier>();
+builder.Services.AddSingleton<ITelegramNotifier>(sp => sp.GetRequiredService<TelegramNotifier>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<TelegramNotifier>());
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
@@ -26,6 +49,14 @@ builder.Services.AddHttpClient("doh", c =>
     c.Timeout = TimeSpan.FromSeconds(5);
     c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "QuasarBridge/1.0");
 });
+// Telegram Bot API: long-polling getUpdates timeout=25s, поэтому запас ~70s.
+builder.Services.AddHttpClient("telegram", c => c.Timeout = TimeSpan.FromSeconds(70));
+builder.Services.AddHostedService<TelegramBotService>();
+builder.Services.AddSingleton<IStreamSwitcher, StreamSwitcher>();
+builder.Services.Configure<LLMOptions>(builder.Configuration.GetSection(LLMOptions.SectionName));
+builder.Services.AddSingleton<LLMService>();
+builder.Services.AddHttpClient("llm-chat", c => c.Timeout = TimeSpan.FromSeconds(65));
+builder.Services.AddHttpClient("llm-router", c => c.Timeout = TimeSpan.FromSeconds(8));
 
 var dbPathConfig = builder.Configuration["QuasarBridge:DatabasePath"] ?? "data/quasar-bridge.db";
 var dbPath = Path.IsPathRooted(dbPathConfig)
@@ -37,17 +68,20 @@ builder.Services.AddDbContext<QuasarBridgeDbContext>(o =>
 
 
 builder.Logging.ClearProviders();
-builder.Logging.AddSimpleConsole(o => { o.SingleLine = true; o.TimestampFormat = "HH:mm:ss "; });
+// Консоль с цветной разметкой (см. QuasarConsoleFormatter): ANSI из сообщений проходит как есть.
+builder.Logging.AddConsole();
+builder.Services.AddSingleton<ConsoleFormatter, QuasarConsoleFormatter>();
+builder.Services.Configure<ConsoleLoggerOptions>(o => o.FormatterName = QuasarConsoleFormatter.FormatterName);
 var earlyLogPath = builder.Configuration["QuasarBridge:LogFilePath"]
                    ?? Environment.GetEnvironmentVariable("QUASAR_LOG_FILE")
                    ?? "logs/quasar-bridge.log";
 if (!Path.IsPathRooted(earlyLogPath))
     earlyLogPath = Path.Combine(builder.Environment.ContentRootPath, earlyLogPath);
-builder.Logging.AddProvider(new SimpleFileLoggerProvider(earlyLogPath));
+var configSection = builder.Configuration.GetSection(QuasarBridgeOptions.SectionName);
+var logMaxBytes = configSection.GetValue("LogMaxBytes", 5_000_000L);
+builder.Logging.AddProvider(new SimpleFileLoggerProvider(earlyLogPath, LogLevel.Information, logMaxBytes));
 
 builder.WebHost.UseUrls("");
-
-var configSection = builder.Configuration.GetSection(QuasarBridgeOptions.SectionName);
 var tlsEnabled = configSection.GetValue("EnableTls", true);
 var tlsCertPath = configSection.GetValue<string>("TlsCertPath") ?? "";
 var tlsKeyPath = configSection.GetValue<string>("TlsKeyPath");
@@ -68,7 +102,12 @@ if (tlsEnabled && !string.IsNullOrWhiteSpace(tlsCertPath))
         ? null
         : (Path.IsPathRooted(tlsKeyPath) ? tlsKeyPath : Path.Combine(contentRoot, tlsKeyPath));
 
-    using var bootLog = LoggerFactory.Create(l => l.AddSimpleConsole(o => { o.SingleLine = true; o.TimestampFormat = "HH:mm:ss "; }));
+    using var bootLog = LoggerFactory.Create(l =>
+    {
+        l.AddConsole();
+        l.Services.AddSingleton<ConsoleFormatter, QuasarConsoleFormatter>();
+        l.Services.Configure<ConsoleLoggerOptions>(o => o.FormatterName = QuasarConsoleFormatter.FormatterName);
+    });
     var logger = bootLog.CreateLogger("QuasarBridge");
     logger.LogInformation("Loading TLS from cert={cert} key={key}", fullCertPath, fullKeyPath ?? "(pfx)");
 
@@ -142,6 +181,9 @@ await using (var scope = app.Services.CreateAsyncScope())
     var db = scope.ServiceProvider.GetRequiredService<QuasarBridgeDbContext>();
     await DbInitializer.InitializeAsync(db, app.Logger);
 }
+
+var runtime = app.Services.GetRequiredService<RuntimeBridgeConfig>();
+runtime.Mode = opts.Mode;
 
 var router = app.Services.GetRequiredService<MessageRouter>();
 await router.ReloadAsync();

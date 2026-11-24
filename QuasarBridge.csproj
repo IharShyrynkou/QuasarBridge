@@ -1,10 +1,12 @@
-﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+<Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <DefaultItemExcludes>$(DefaultItemExcludes);_**\**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);_**\**;QuasarBridge\**</DefaultItemExcludes>
+    <!-- Мост живёт только на Windows-хосте: GDI+ (карточки Telegram) легален, CA1416 глушим. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -14,6 +16,14 @@
     </PackageReference>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="9.0.11" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="11.0.1" />
+    <PackageReference Include="System.Drawing.Common" Version="*" />
+  </ItemGroup>
+
+  <!-- Копировать папку prompts в выходной каталог при сборке. -->
+  <ItemGroup>
+    <Content Include="prompts\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
 
 </Project>

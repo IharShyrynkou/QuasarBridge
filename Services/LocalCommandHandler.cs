@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using QuasarBridge.Data;
@@ -27,13 +28,15 @@ public sealed class LocalCommandHandler
 {
     private static readonly TimeSpan OpenAppDebounce = TimeSpan.FromSeconds(8);
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly ITelegramNotifier _notify;
     private readonly ILogger<LocalCommandHandler> _logger;
     private readonly object _debounceLock = new();
     private readonly Dictionary<string, DateTimeOffset> _lastOpenApp = new(StringComparer.OrdinalIgnoreCase);
 
-    public LocalCommandHandler(IServiceScopeFactory scopeFactory, ILogger<LocalCommandHandler> logger)
+    public LocalCommandHandler(IServiceScopeFactory scopeFactory, ITelegramNotifier notify, ILogger<LocalCommandHandler> logger)
     {
         _scopeFactory = scopeFactory;
+        _notify = notify;
         _logger = logger;
     }
 
@@ -70,6 +73,12 @@ public sealed class LocalCommandHandler
 
         await LogEventAsync(decision, originalPayload.Length, note, ct);
         _logger.LogInformation("Local handle rule={rule} action={action}: {note}", decision.Rule, action, note);
+        if (!string.IsNullOrEmpty(decision.Rule) || !string.IsNullOrEmpty(decision.Action))
+        {
+            _notify.Enqueue(
+                $"⚡ <b>Перехват</b> <code>{WebUtility.HtmlEncode(decision.Rule ?? "?")}</code><br>" +
+                $"action={WebUtility.HtmlEncode(decision.Action ?? "-")} · {WebUtility.HtmlEncode(Truncate(note, 120))}");
+        }
 
         // Always deliver a cloud reply (protocol stays happy), but with blank speech.
         return new LocalHandleResult

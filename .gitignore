@@ -1,3 +1,6 @@
+## Duplicate nested copy (legacy)
+QuasarBridge/
+
 ## Build
 bin/
 obj/
@@ -16,6 +19,9 @@ out/
 ## Logs & runtime
 logs/
 *.log
+
+## Secrets (Telegram token и т.п.)
+appsettings.Secrets.json
 
 ## Local DB sidecars
 *.db-shm
